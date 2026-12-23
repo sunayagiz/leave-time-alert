@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "leave-time-alert"
+version = "0.1.0"
+description = "Tells you when to leave for an appointment by public transport in Germany, with live delays"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["httpx>=0.28", "tzdata; platform_system == 'Windows'"]
+
+[project.urls]
+Homepage = "https://github.com/sunayagiz/leave-time-alert"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
