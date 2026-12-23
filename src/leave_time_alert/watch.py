@@ -59,7 +59,8 @@ class LeaveWatcher:
     def __init__(self, calendar: Callable[[date, date], list[Event]], transit: TransitService,
                  send: Callable[[str], object], home: HomeStop, zone: ZoneInfo, state_file: Path) -> None:
         self._calendar, self._transit, self._send = calendar, transit, send
-        self._home, self._zone, self._state_file = home, zone, state_file
+        self.home = home  # may be replaced while running: the service can give a stop a new id
+        self._zone, self._state_file = zone, state_file
         self._trips: dict[str, Trip] = {}
         self._positions: dict[str, tuple[float, float]] = {}  # looked-up addresses, in memory only
         self._next_read: datetime | None = None
@@ -126,12 +127,12 @@ class LeaveWatcher:
             return
         if now >= trip.next_look:
             self._look(trip, now)
-        if trip.stage == "waiting" and trip.way is not None and now >= leave_at(trip.way, self._home) - WARN_AHEAD:
-            retrying = trip.failures and trip.failures < TRIES and now < leave_at(trip.way, self._home)
+        if trip.stage == "waiting" and trip.way is not None and now >= leave_at(trip.way, self.home) - WARN_AHEAD:
+            retrying = trip.failures and trip.failures < TRIES and now < leave_at(trip.way, self.home)
             if retrying:
                 return
             stale = trip.seen_at if trip.failures else None
-            self._send(alert_text(trip.title, trip.start, trip.place, trip.way, self._home, now, self._zone, stale))
+            self._send(alert_text(trip.title, trip.start, trip.place, trip.way, self.home, now, self._zone, stale))
             self._mark_sent(trip, now)
             trip.stage, trip.failures, trip.next_look = "following", 0, now + FOLLOW_EVERY
 
@@ -145,7 +146,7 @@ class LeaveWatcher:
                 self._give_up(trip, now, f"Adresi haritada bulamadım: {trip.place}")
                 return
             arrive_by = trip.start - ARRIVE_EARLY
-            ways = self._transit.plan(self._home.id, position, arrive_by=arrive_by)
+            ways = self._transit.plan(self.home.id, position, arrive_by=arrive_by)
         except TransitError as exc:
             self._look_failed(trip, now, exc)
             return
@@ -160,7 +161,7 @@ class LeaveWatcher:
             self._give_up(trip, now, "Toplu taşıma bağlantısı bulamadım")
             return
         trip.way, trip.seen_at = way, now
-        trip.next_look = next_check(now, leave_at(way, self._home)) or trip.start
+        trip.next_look = next_check(now, leave_at(way, self.home)) or trip.start
 
     def _look_failed(self, trip: Trip, now: datetime, exc: TransitError) -> None:
         trip.failures += 1
@@ -168,7 +169,7 @@ class LeaveWatcher:
         if trip.failures < TRIES:
             trip.next_look = now + RETRY
         elif trip.way is not None:
-            trip.next_look = next_check(now, leave_at(trip.way, self._home)) or trip.start
+            trip.next_look = next_check(now, leave_at(trip.way, self.home)) or trip.start
         elif now >= trip.start - GIVE_UP:
             self._give_up(trip, now, "Bağlantılara bakamadım")
         else:
@@ -210,8 +211,8 @@ class LeaveWatcher:
             assert position is not None  # it was found for the alert
             from_home = trouble.stop_id == trip.way.rides[0].from_id
             if from_home:  # not on the first vehicle yet
-                walk = self._home.walk if now < leave_at(trip.way, self._home) else timedelta()
-                ways = self._transit.plan(self._home.id, position, depart_at=now + walk)
+                walk = self.home.walk if now < leave_at(trip.way, self.home) else timedelta()
+                ways = self._transit.plan(self.home.id, position, depart_at=now + walk)
             else:
                 ways = self._transit.plan(trouble.stop_id, position, depart_at=max(now, trouble.ready_at))
         except TransitError as exc:

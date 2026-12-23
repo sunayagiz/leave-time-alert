@@ -74,6 +74,15 @@ def test_refresh_asks_for_the_same_way() -> None:
     assert way.id == "x1" and asked[0].url.params["itineraryId"] == "x1"
 
 
+@pytest.mark.parametrize("mode, name, line", [
+    ("BUS", "630", "Bus 630"), ("TRAM", "5", "Tram 5"), ("BUS", "X30", "X30"), ("SUBURBAN", "S1", "S1"), ("BUS", None, "Bus"),
+])
+def test_a_bare_number_gets_its_kind(mode, name, line) -> None:
+    found = {**RIDE, "mode": mode, "displayName": name}
+    (way,) = client({"itineraries": [{"legs": [found]}]}).plan("de:1", (52.1, 10.1), depart_at=at("14:00"))
+    assert way.rides[0].line == line
+
+
 # ----- places ----------------------------------------------------------------------------------
 
 
@@ -102,6 +111,11 @@ def test_a_stop_is_found_by_name_and_town() -> None:
     stops = [match("Musterplatz", "Neustadt", id="de:9"), match("Musterplatz", "Musterstadt", id="de:1")]
     assert client(stops).find_stop("Musterplatz, Musterstadt") == ("de:1", "Musterplatz, Musterstadt")
     assert client(stops).find_stop("Musterplatz, Altstadt") is None
+    longer_first = [match("Musterplatz-Süd", "Musterstadt", id="de:7"), match("Musterplatz", "Musterstadt", id="de:1")]
+    assert client(longer_first).find_stop("Musterplatz, Musterstadt") == ("de:1", "Musterplatz, Musterstadt")
+    coach = match("Musterstadt Musterplatz", "Musterstadt", id="coach", modes=["COACH"])
+    signs = match("S+U Musterplatz Bhf (Musterstadt)", "Musterstadt", id="de:1", modes=["SUBWAY", "BUS"])
+    assert client([coach, longer_first[0], signs]).find_stop("Musterplatz, Musterstadt")[0] == "de:1"
     station = [match("Musterstadt Hauptbahnhof", "Musterstadt", lat=7.0)]
     assert client(station).locate("Musterstadt Hbf") == (7.0, 10.5)
 

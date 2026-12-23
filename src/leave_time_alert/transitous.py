@@ -22,6 +22,8 @@ BASE_URL = "https://api.transitous.org/api/"
 PROJECT_URL = "https://github.com/sunayagiz/leave-time-alert"
 TIMEOUT_S = 30.0
 CONNECTIONS = 5
+SIGNS = {"s", "u", "bahnhof"}  # "S+U Musterplatz Bhf" is Musterplatz
+KINDS = {"BUS": "Bus", "COACH": "Bus", "TRAM": "Tram", "SUBWAY": "U-Bahn"}
 
 
 class Transitous:
@@ -37,11 +39,12 @@ class Transitous:
         return (match["id"], ", ".join(dict.fromkeys([match["name"], *_default_area(match)]))) if match else None
 
     def _stop(self, name: str) -> dict | None:
-        """The first stop whose name and town hold every word of `name`."""
+        """The stop whose name and town hold every word of `name`, with the fewest other words in its name.
+        Stops only long-distance coaches use are left out."""
         wanted = _words(name)
-        fitting = (match for match in self._matches(name, "STOP")
-                   if wanted <= _words(" ".join([match["name"], *_areas(match)])))
-        return next(fitting, None) if wanted else None
+        fitting = [match for match in self._matches(name, "STOP")
+                   if wanted <= _words(" ".join([match["name"], *_areas(match)])) and match.get("modes") != ["COACH"]]
+        return min(fitting, key=lambda match: len(_words(match["name"]) - wanted - SIGNS), default=None) if wanted else None
 
     def locate(self, address: str) -> tuple[float, float] | None:
         """An address counts only when street and town both fit: the same street exists in many towns."""
@@ -112,7 +115,7 @@ def _journey(found: dict) -> Journey:
 
 def _leg(leg: dict) -> Leg:
     start, stop = leg["from"], leg["to"]
-    line = "" if leg["mode"] == "WALK" else leg.get("displayName") or leg.get("routeShortName") or leg["mode"]
+    line = "" if leg["mode"] == "WALK" else _line(leg["mode"], leg.get("displayName") or leg.get("routeShortName") or "")
     return Leg(
         line=line,
         from_stop=start["name"], to_stop=stop["name"],
@@ -124,6 +127,12 @@ def _leg(leg: dict) -> Leg:
         cancelled=bool(leg.get("cancelled") or (line and (start.get("cancelled") or stop.get("cancelled")))),
         live=bool(leg["realTime"]),
     )
+
+
+def _line(mode: str, name: str) -> str:
+    """Buses and trams are often named by a bare number."""
+    kind = KINDS.get(mode, "")
+    return f"{kind} {name}" if kind and name.isdigit() else name or kind or mode
 
 
 def _time(text: str) -> datetime:
@@ -145,7 +154,7 @@ def _default_area(match: dict) -> list[str]:
 def _fold(text: str) -> str:
     folded = text.casefold().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
     folded = re.sub(r"\bhbf\b|\bhauptbf\b", "hauptbahnhof", folded)
-    return re.sub(r"\bbf\b", "bahnhof", folded).strip()
+    return re.sub(r"\bb(?:h)?f\b", "bahnhof", folded).strip()
 
 
 def _words(text: str) -> set[str]:
